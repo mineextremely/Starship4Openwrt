@@ -66,9 +66,40 @@ Uninstall:
 apk del starship
 ```
 
+## Verification
+
+Validated on 2026-12-11 with the GitHub Actions build and a real device:
+
+| Check | Result |
+|---|---|
+| Package | `starship-1.28.0-r1.apk`, 4,519,957 bytes, `Architecture: aarch64_generic` |
+| Binary | byte-identical to the upstream release asset (10,126,224 bytes, sha256 `ab98585106a5480dfd9b44daff3f6d064bb2dbc6fd266a287d87d079912fb372`) |
+| Package sha256 | `b6bd1215…f6e5e` (ImmortalWrt 25.12.2 SDK), `d9a3e649…0c1153` (OpenWrt 25.12.0 SDK) |
+| Device | OEC BOX (RK3566), ImmortalWrt SNAPSHOT `armsr/armv8`, apk-tools 3.0.5 |
+| Install | `apk add --allow-untrusted` registers the package, `/usr/bin/starship` present |
+| Run | `command -v starship` → `/usr/bin/starship`, `starship --version` → 1.28.0 (commit ba23125) |
+| Shell hook | `eval "$(starship init bash)"` succeeds |
+| No config changes | `/etc/profile`, `/etc/bash.bashrc`, `~/.bashrc`, `~/.profile`, `/etc/config/system` hashes unchanged before/after install |
+| Uninstall | `apk del starship` removes binary and license, config untouched, reinstall works |
+
+The package content and the binary hash are also asserted in CI (`apk adbdump`,
+`apk extract`, `qemu-aarch64-static starship --version`). `scripts/verify-device.sh`
+re-runs the device acceptance test:
+
+```sh
+scp starship-1.28.0-r1.apk scripts/verify-device.sh root@<device>:/tmp/
+ssh root@<device> 'sh /tmp/verify-device.sh /tmp/starship-1.28.0-r1.apk'
+```
+
+Note: on this test device an unrelated package in the `world` file (from a third-party
+feed) is truncated upstream, so `apk add/del` itself can exit non-zero. The acceptance
+script treats that as a warning; starship installation and removal are still checked
+strictly.
+
 ## Scope
 
-- Phase 1 (this repository): ImmortalWrt 25.12+ / `aarch64_generic` (RK3566), APK.
+- Phase 1 (done): ImmortalWrt 25.12+ / `aarch64_generic` (RK3566), APK — built and
+  verified on a real device.
 - Later: OpenWrt 24.10 IPK, more architectures, release automation.
 
 Starship is licensed under the ISC license. This is an unofficial packaging
