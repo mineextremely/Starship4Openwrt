@@ -1,0 +1,90 @@
+name: build-apk
+
+# Feasibility build: wrap the official Starship prebuilt musl binary into an
+# OpenWrt APK using the official SDK, on a real aarch64 target configuration.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'poc/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: ${{ matrix.sdk.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk:
+          - name: immortalwrt-25.12.2-rockchip-armv8
+            url: https://downloads.immortalwrt.org/releases/25.12.2/targets/rockchip/armv8/immortalwrt-sdk-25.12.2-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+          - name: openwrt-25.12.0-rockchip-armv8
+            url: https://downloads.openwrt.org/releases/25.12.0/targets/rockchip/armv8/openwrt-sdk-25.12.0-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zstd
+
+      - name: Download and verify Starship release asset
+        run: |
+          mkdir -p dl
+          curl -fL --retry 5 --retry-delay 2 -o dl/starship-aarch64-unknown-linux-musl.tar.gz \
+            https://github.com/starship/starship/releases/download/v1.28.0/starship-aarch64-unknown-linux-musl.tar.gz
+          echo "d29296faadd11db877086492dca0a3e8bb042ddaf9c3501323102a35ea20a499  dl/starship-aarch64-unknown-linux-musl.tar.gz" | sha256sum -c -
+          tar -tzf dl/starship-aarch64-unknown-linux-musl.tar.gz
+
+      - name: Download and extract SDK
+        run: |
+          curl -fL --retry 5 --retry-delay 2 -o /tmp/sdk.tar.zst "${{ matrix.sdk.url }}"
+          mkdir -p /tmp/sdk
+          tar -I zstd -xf /tmp/sdk.tar.zst -C /tmp/sdk
+          SDK_DIR=$(find /tmp/sdk -mindepth 1 -maxdepth 1 -type d | head -n1)
+          test -n "$SDK_DIR"
+          echo "SDK_DIR=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "extracted: $(basename "$SDK_DIR")"
+
+      - name: Install package into SDK
+        run: |
+          cp -a openwrt-starship "$SDK_DIR/package/starship"
+          mkdir -p "$SDK_DIR/dl"
+          cp dl/starship-aarch64-unknown-linux-musl.tar.gz "$SDK_DIR/dl/"
+
+      - name: Configure SDK
+        run: |
+          cd "$SDK_DIR"
+          make defconfig
+          grep -E 'CONFIG_TARGET_ARCH_PACKAGES|CONFIG_TARGET_BOARD|CONFIG_TARGET_SUBTARGET|CONFIG_USE_APK' .config || true
+
+      - name: Build package
+        run: |
+          cd "$SDK_DIR"
+          make package/starship/compile -j"$(nproc)" V=s
+
+      - name: Collect and inspect artifacts
+        run: |
+          cd "$SDK_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          find bin -type f \( -name '*.apk' -o -name '*.ipk' \) -print
+          find bin -type f \( -name '*.apk' -o -name '*.ipk' \) -exec cp -v {} "$GITHUB_WORKSPACE/out/" \;
+          cd "$GITHUB_WORKSPACE/out"
+          ls -l
+          sha256sum ./* | tee SHA256SUMS
+          for f in ./*.apk; do
+            [ -e "$f" ] || continue
+            echo "== $f"
+            tar -tvzf "$f" | head -n 40
+          done
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: starship-${{ matrix.sdk.name }}
+          path: out/
+          if-no-files-found: error
