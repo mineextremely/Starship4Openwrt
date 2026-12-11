@@ -25,7 +25,14 @@ jobs:
           - name: openwrt-25.12.0-rockchip-armv8
             url: https://downloads.openwrt.org/releases/25.12.0/targets/rockchip/armv8/openwrt-sdk-25.12.0-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses the SHA-256 object format; actions/checkout@v4
+      # initialises a SHA-1 repository and fails with "couldn't find remote
+      # ref". A plain clone adopts the remote object format instead.
+      - name: Checkout
+        run: |
+          git clone --depth=1 --branch "$GITHUB_REF_NAME" \
+            "https://github.com/$GITHUB_REPOSITORY.git" .
+          git log --oneline -1
 
       - name: Install prerequisites
         run: |
