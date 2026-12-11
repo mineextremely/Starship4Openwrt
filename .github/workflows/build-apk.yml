@@ -46,6 +46,9 @@ jobs:
             https://github.com/starship/starship/releases/download/v1.28.0/starship-aarch64-unknown-linux-musl.tar.gz
           echo "d29296faadd11db877086492dca0a3e8bb042ddaf9c3501323102a35ea20a499  dl/starship-aarch64-unknown-linux-musl.tar.gz" | sha256sum -c -
           tar -tzf dl/starship-aarch64-unknown-linux-musl.tar.gz
+          mkdir -p dl/upstream
+          tar -xzf dl/starship-aarch64-unknown-linux-musl.tar.gz -C dl/upstream
+          sha256sum dl/upstream/starship | tee dl/upstream-starship.sha256
 
       - name: Download and extract SDK
         run: |
@@ -96,8 +99,14 @@ jobs:
           test -f "$ROOTFS/usr/share/licenses/starship/LICENSE"
           file "$ROOTFS/usr/bin/starship" | tee out/binary-file.txt
           sha256sum "$ROOTFS/usr/bin/starship" | tee out/binary-sha256.txt
+          EXPECTED=$(awk '{print $1}' dl/upstream-starship.sha256)
+          ACTUAL=$(awk '{print $1}' out/binary-sha256.txt)
+          echo "upstream: $EXPECTED"
+          echo "packaged: $ACTUAL"
+          test "$EXPECTED" = "$ACTUAL"
           echo "--- runtime smoke test (qemu-user)"
-          HOME=/tmp qemu-aarch64 "$ROOTFS/usr/bin/starship" --version | tee out/starship-version.txt
+          QEMU=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
+          HOME=/tmp "$QEMU" "$ROOTFS/usr/bin/starship" --version | tee out/starship-version.txt
           cp -v "$APK" out/
 
       - name: Collect artifacts

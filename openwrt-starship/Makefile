@@ -21,6 +21,11 @@ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 PKG_MAINTAINER:=mineextremely
 PKG_LICENSE:=ISC
 
+# The upstream release asset is already a stripped static binary. Keep it
+# byte-identical to the official file instead of re-running the SDK strip step
+# (scripts/rstrip.sh), so the packaged binary hash can be compared against it.
+RSTRIP:=:
+
 include $(INCLUDE_DIR)/package.mk
 
 define Package/starship
