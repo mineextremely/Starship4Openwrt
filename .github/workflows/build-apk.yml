@@ -37,7 +37,7 @@ jobs:
       - name: Install prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends zstd
+          sudo apt-get install -y --no-install-recommends zstd qemu-user-static
 
       - name: Download and verify Starship release asset
         run: |
@@ -74,20 +74,38 @@ jobs:
           cd "$SDK_DIR"
           make package/starship/compile -j"$(nproc)" V=s
 
-      - name: Collect and inspect artifacts
+      - name: Verify package contents
         run: |
-          cd "$SDK_DIR"
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          find bin -type f \( -name '*.apk' -o -name '*.ipk' \) -print
-          find bin -type f \( -name '*.apk' -o -name '*.ipk' \) -exec cp -v {} "$GITHUB_WORKSPACE/out/" \;
+          set -euxo pipefail
+          APKTOOL="$SDK_DIR/staging_dir/host/bin/apk"
+          "$APKTOOL" --version
+          APK=$(find "$SDK_DIR/bin/packages" -type f -name 'starship-*.apk' | head -n1)
+          test -n "$APK"
+          mkdir -p out
+          echo "APK=$APK" | tee out/apk-path.txt
+          "$APKTOOL" adbdump --format json "$APK" > out/adbdump.json
+          echo "--- adbdump (head)"
+          head -n 60 out/adbdump.json || true
+          ROOTFS="$GITHUB_WORKSPACE/rootfs"
+          rm -rf "$ROOTFS"
+          mkdir -p "$ROOTFS"
+          "$APKTOOL" extract --no-chown --destination "$ROOTFS" "$APK"
+          echo "--- installed files"
+          find "$ROOTFS" -type f -printf '%M %8s %p\n' | sort | tee out/installed-files.txt
+          test -f "$ROOTFS/usr/bin/starship"
+          test -f "$ROOTFS/usr/share/licenses/starship/LICENSE"
+          file "$ROOTFS/usr/bin/starship" | tee out/binary-file.txt
+          sha256sum "$ROOTFS/usr/bin/starship" | tee out/binary-sha256.txt
+          echo "--- runtime smoke test (qemu-user)"
+          HOME=/tmp qemu-aarch64 "$ROOTFS/usr/bin/starship" --version | tee out/starship-version.txt
+          cp -v "$APK" out/
+
+      - name: Collect artifacts
+        run: |
           cd "$GITHUB_WORKSPACE/out"
           ls -l
-          sha256sum ./* | tee SHA256SUMS
-          for f in ./*.apk; do
-            [ -e "$f" ] || continue
-            echo "== $f"
-            tar -tvzf "$f" | head -n 40
-          done
+          sha256sum ./*.apk > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
