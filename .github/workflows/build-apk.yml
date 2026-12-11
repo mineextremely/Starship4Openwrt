@@ -89,7 +89,7 @@ jobs:
           ROOTFS="$GITHUB_WORKSPACE/rootfs"
           rm -rf "$ROOTFS"
           mkdir -p "$ROOTFS"
-          "$APKTOOL" extract --no-chown --destination "$ROOTFS" "$APK"
+          "$APKTOOL" --allow-untrusted extract --no-chown --destination "$ROOTFS" "$APK"
           echo "--- installed files"
           find "$ROOTFS" -type f -printf '%M %8s %p\n' | sort | tee out/installed-files.txt
           test -f "$ROOTFS/usr/bin/starship"
